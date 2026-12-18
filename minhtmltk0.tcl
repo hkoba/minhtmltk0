@@ -21,6 +21,7 @@ namespace eval ::minhtmltk {
 
 source [file dirname [info script]]/formstate1.tcl
 source [file dirname [info script]]/query-string.tcl
+source [file dirname [info script]]/inputmethod.tcl
 
 source [file dirname [info script]]/taghelper.tcl
 
@@ -556,6 +557,12 @@ if {![info level] && [info exists ::argv0]
     foreach inc [glob [file dirname [info script]]/include/*.tcl] {
         source $inc
     }
+
+    # This is the application, so it may set the input method policy:
+    # without this, a page with many form controls is very slow to
+    # appear on Tk < 9.0.5 with ibus etc. (doc/tk-xim-slowness.md).
+    # Does nothing where it is not needed.
+    minhtmltk::lazyim install
 
     snit::method minhtmltk Open {file args} {
         $self nav loadURI $file {*}$args
