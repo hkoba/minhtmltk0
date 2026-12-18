@@ -224,6 +224,30 @@ test $T-toplevel "widget in a toplevel other than ." -body {
     destroy .t
 } -result h2
 
+test $T-destroy-before-ready {a widget destroyed before the idle loop leaves no DocumentReady behind} -setup {
+    destroy .ht
+    update
+} -body {
+    # Without the cleanup, the leftover idle callback would hit the
+    # second widget: its "ready" handler would run twice.
+    minhtmltk .ht -html $SHORT
+    destroy .ht
+    minhtmltk .ht -html $SHORT
+    set ::ready 0
+    .ht on ready {incr ::ready}
+    set pending 0
+    foreach id [after info] {
+        if {[lindex [after info $id] 0]
+            eq [list event generate .ht <<DocumentReady>>]} {
+            incr pending
+        }
+    }
+    update
+    list $pending $::ready
+} -cleanup {
+    destroy .ht
+} -result {1 1}
+
 #========================================
 destroy .ht
 

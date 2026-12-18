@@ -247,6 +247,16 @@ snit::widget minhtmltk {
 
     destructor {
         safe_destroy $myURINavigator
+        # [parse -final] may have left this for the idle loop. Run after
+        # the window is gone it is a background error (a modal dialog
+        # in wish); run on a new widget of the same name it is a
+        # "ready" for a document that widget never loaded.
+        set cmd [list event generate $win <<DocumentReady>>]
+        foreach id [after info] {
+            if {[lindex [after info $id] 0] eq $cmd} {
+                after cancel $id
+            }
+        }
     }
     proc safe_destroy obj {
         if {$obj ne "" && [info commands $obj] ne ""} {
