@@ -135,6 +135,12 @@ relative links resolve.
 - `<button>` is not supported by minhtmltk; use `<input type=button>`.
 - `HtmlView.bind()` defaults to `add=True`, because the widget's own
   mouse handling is a plain Tk binding.
+- On X11 with ibus or fcitx and Tk before 9.0.5, a page with hundreds
+  of form controls is slow to appear. After the first `HtmlView` is
+  created, `root.tk.call('minhtmltk::lazyim', 'install')` turns input
+  methods on only while a text widget has the focus. It applies to the
+  whole application. See
+  [doc/tk-xim-slowness.md](../doc/tk-xim-slowness.md).
 
 ## Tests
 

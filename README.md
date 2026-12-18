@@ -115,6 +115,26 @@ tcltls package, which is loaded on first use.
 | `-allow-script` | whether documents may run Tcl; default depends on `-navigator` (see below) |
 | `-debug` | when true, echo logged errors/messages to stderr (`-debug-fh`) |
 
+### Pages with many form controls are slow to appear (X11 input methods)
+
+On X11 with an input method running (ibus, fcitx), Tk before 9.0.5
+makes a round trip to the input method for every window it creates.
+A page with a few hundred `<input>` elements can then take 10 seconds
+or more to appear. Tk 9.0.5 and 9.1.0 fix this. For older versions,
+an application can ask for this policy:
+
+```tcl
+minhtmltk::lazyim install
+```
+
+Input methods are then off for the display, and on only while a text
+widget (`Entry`, `TEntry`, `Text`, ...) has the keyboard focus. This
+is a setting of the whole application, so the widget never does it on
+its own; `wish minhtmltk0.tcl` does. The call does nothing where it is
+not needed (other platforms, a fixed Tk, input methods already off).
+`minhtmltk::lazyim uninstall` restores the previous setting. Details
+and measurements: [doc/tk-xim-slowness.md](doc/tk-xim-slowness.md).
+
 ### Reading the document
 
 `search` returns Tkhtml node handles for a CSS selector; the usual
