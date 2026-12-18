@@ -1,0 +1,195 @@
+#!/bin/sh
+# -*- mode: tcl; coding: utf-8 -*-
+# the next line restarts using tclsh \
+    exec tclsh -encoding utf-8 "$0" ${1+"$@"}
+package require tcltest
+tcltest::configure -testdir [file normalize [file dirname [info script]]]
+tcltest::configure -loadfile \
+    [file join [tcltest::testsDirectory] constraints.tcl]
+tcltest::configure {*}$argv
+tcltest::loadTestedCommands
+
+namespace import -force tcltest::*
+
+# minhtmltk::lazyim: X input methods on only while a text widget has
+# the focus (doc/tk-xim-slowness.md).
+#
+# Under Xvfb there is no input method, so [tk useinputmethods] stays 0
+# whatever is asked. Most tests therefore read [minhtmltk::lazyim
+# state], what the helper last asked for. Those marked realIM also read
+# the Tk setting and only run on a display with an input method.
+
+set P minhtmltk
+set type ::$P
+set T lazyim
+
+set absFn [file normalize [info script]]
+set testDir [file dirname $absFn]
+set libDir [file dirname $testDir]
+
+test $T-init load -body {
+    source [file join $libDir ${P}0.tcl]
+} -result $type
+
+set origIM [tk useinputmethods]
+tk useinputmethods 1
+testConstraint realIM [expr {[tk windowingsystem] eq "x11"
+                             && [tk useinputmethods]}]
+tk useinputmethods $origIM
+
+proc setup {} {
+    destroy {*}[winfo children .]
+    ttk::entry .e
+    ttk::checkbutton .c
+    text .t -width 10 -height 2
+    pack .e .c .t
+    wm deiconify .
+    update
+    focus -force .c
+    update
+}
+
+proc focus-to w {
+    focus -force $w
+    update
+    list [focus] [minhtmltk::lazyim state]
+}
+
+test $T-1.1 {tk-has-fix: versions with ticket 5d52ad92fa fixed} -body {
+    set res {}
+    foreach v {8.6.12 8.6.18 8.6.19 9.0.2 9.0.4 9.0.5 9.1.0 9.1b1} {
+        lappend res $v [minhtmltk::lazyim::tk-has-fix $v]
+    }
+    set res
+} -result {8.6.12 0 8.6.18 0 8.6.19 1 9.0.2 0 9.0.4 0 9.0.5 1 9.1.0 1 9.1b1 1}
+
+test $T-1.2 {loading the library does not install anything} -body {
+    list [minhtmltk::lazyim installed] \
+        [string match *lazyim* [bind all <FocusIn>]]
+} -result {0 0}
+
+test $T-1.3 {needed is false without an input method in use} -setup {
+    set save [tk useinputmethods]
+    tk useinputmethods 0
+} -body {
+    list [minhtmltk::lazyim needed] [minhtmltk::lazyim install] \
+        [minhtmltk::lazyim installed]
+} -cleanup {
+    tk useinputmethods $save
+} -result {0 0 0}
+
+test $T-1.4 {install rejects unknown options} -body {
+    minhtmltk::lazyim install -bogus
+} -returnCodes error -result {unknown option "-bogus": must be -force}
+
+test $T-2.1 {state follows the focus} -setup {
+    setup
+    minhtmltk::lazyim install -force
+} -body {
+    set res {}
+    lappend res [minhtmltk::lazyim state]
+    lappend res [focus-to .e]
+    lappend res [focus-to .c]
+    lappend res [focus-to .t]
+    lappend res [focus-to .e]
+    lappend res [focus-to .]
+} -cleanup {
+    minhtmltk::lazyim uninstall
+} -result {0 {.e 1} {.c 0} {.t 1} {.e 1} {. 0}}
+
+test $T-2.2 {install picks up a text widget that already has the focus} -setup {
+    setup
+    focus -force .e
+    update
+} -body {
+    minhtmltk::lazyim install -force
+    minhtmltk::lazyim state
+} -cleanup {
+    minhtmltk::lazyim uninstall
+} -result 1
+
+test $T-2.3 {FocusIn is sent again only when input methods get turned on} -setup {
+    setup
+    minhtmltk::lazyim install -force
+    set ::count(.e) 0
+    set ::count(.t) 0
+    bind .e <FocusIn> {incr ::count(%W)}
+    bind .t <FocusIn> {incr ::count(%W)}
+} -body {
+    focus-to .e;                # off -> on: twice
+    focus-to .t;                # stays on: once
+    list $::count(.e) $::count(.t)
+} -cleanup {
+    minhtmltk::lazyim uninstall
+} -result {2 1}
+
+test $T-2.4 {the classes can be changed} -setup {
+    setup
+    set save [minhtmltk::lazyim classes]
+    minhtmltk::lazyim install -force
+} -body {
+    minhtmltk::lazyim classes {TCheckbutton}
+    list [focus-to .e] [focus-to .c]
+} -cleanup {
+    minhtmltk::lazyim uninstall
+    minhtmltk::lazyim classes $save
+} -result {{.e 0} {.c 1}}
+
+test $T-2.5 {text inputs of a document count as text widgets} -setup {
+    destroy {*}[winfo children .]
+    minhtmltk .ht
+    pack .ht -fill both -expand yes
+    .ht parse -final {<form><input type=text name=q><input type=checkbox name=c></form>}
+    update
+    minhtmltk::lazyim install -force
+} -body {
+    set res {}
+    foreach w [winfo children [.ht html]] {
+        if {[winfo class $w] ni {TEntry TCheckbutton}} continue
+        lappend res [winfo class $w] [lindex [focus-to $w] 1]
+    }
+    set res
+} -cleanup {
+    minhtmltk::lazyim uninstall
+    destroy .ht
+} -result {TEntry 1 TCheckbutton 0}
+
+test $T-3.1 {uninstall removes the bindings, keeps the others} -setup {
+    setup
+    bind all <FocusIn> {+set ::other 1}
+    minhtmltk::lazyim install -force
+} -body {
+    set res [string match *lazyim* [bind all <FocusIn>]]
+    minhtmltk::lazyim uninstall
+    lappend res [string match *lazyim* [bind all <FocusIn>]] \
+        [string match *lazyim* [bind all <FocusOut>]] \
+        [string match {*set ::other 1*} [bind all <FocusIn>]] \
+        [minhtmltk::lazyim installed]
+    lappend res [focus-to .e]
+} -cleanup {
+    set rest {}
+    foreach line [split [bind all <FocusIn>] \n] {
+        if {$line ne {set ::other 1}} {lappend rest $line}
+    }
+    bind all <FocusIn> [join $rest \n]
+} -result {1 0 0 1 0 {.e 0}}
+
+test $T-4.1 {the Tk setting follows the focus} -constraints realIM -setup {
+    setup
+    set save [tk useinputmethods]
+    tk useinputmethods 1
+    minhtmltk::lazyim install
+} -body {
+    set res {}
+    lappend res [tk useinputmethods]
+    focus-to .e; lappend res [tk useinputmethods]
+    focus-to .c; lappend res [tk useinputmethods]
+    minhtmltk::lazyim uninstall
+    lappend res [tk useinputmethods]
+} -cleanup {
+    minhtmltk::lazyim uninstall
+    tk useinputmethods $save
+} -result {0 1 0 1}
+
+destroy {*}[winfo children .]
+cleanupTests

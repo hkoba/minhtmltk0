@@ -16,6 +16,7 @@ in Tcl. This file is the entry point; the details live in `doc/`.
 | User-facing API (Tcl) | [README.md](README.md) / [README.ja.md](README.ja.md) (keep both in sync) |
 | Python binding API | [python/README.md](python/README.md) |
 | Why the Python binding is shaped the way it is (design notes, ja) | [doc/python-integration.ja.md](doc/python-integration.ja.md) |
+| Why pages with many form controls are slow on X11 with ibus, and the `lazyim` workaround | [doc/tk-xim-slowness.md](doc/tk-xim-slowness.md) |
 
 ## Layout
 
@@ -31,6 +32,8 @@ navigator/            localnav / webnav (snit::types), common_macro.tcl (read/lo
 include/*.tcl         optional extras, not sourced in library mode: script-tag.tcl
                       (<script type=tcl>), window.tcl, scrollbar.tcl
 utils.tcl, query-string.tcl   helpers
+inputmethod.tcl       ::minhtmltk::lazyim — opt-in: X input methods only while a text
+                      widget has focus (Tk < 9.0.5 + ibus is slow; doc/tk-xim-slowness.md)
 tests/*.test          tcltest suites; tests/html/ fixtures
 python/minhtmltk/     tkinter binding; python/tests (unittest); python/examples
 doc/                  the documents listed above

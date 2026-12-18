@@ -21,6 +21,7 @@ namespace eval ::minhtmltk {
 
 source [file dirname [info script]]/formstate1.tcl
 source [file dirname [info script]]/query-string.tcl
+source [file dirname [info script]]/inputmethod.tcl
 
 source [file dirname [info script]]/taghelper.tcl
 
@@ -247,6 +248,16 @@ snit::widget minhtmltk {
 
     destructor {
         safe_destroy $myURINavigator
+        # [parse -final] may have left this for the idle loop. Run after
+        # the window is gone it is a background error (a modal dialog
+        # in wish); run on a new widget of the same name it is a
+        # "ready" for a document that widget never loaded.
+        set cmd [list event generate $win <<DocumentReady>>]
+        foreach id [after info] {
+            if {[lindex [after info $id] 0] eq $cmd} {
+                after cancel $id
+            }
+        }
     }
     proc safe_destroy obj {
         if {$obj ne "" && [info commands $obj] ne ""} {
@@ -546,6 +557,12 @@ if {![info level] && [info exists ::argv0]
     foreach inc [glob [file dirname [info script]]/include/*.tcl] {
         source $inc
     }
+
+    # This is the application, so it may set the input method policy:
+    # without this, a page with many form controls is very slow to
+    # appear on Tk < 9.0.5 with ibus etc. (doc/tk-xim-slowness.md).
+    # Does nothing where it is not needed.
+    minhtmltk::lazyim install
 
     snit::method minhtmltk Open {file args} {
         $self nav loadURI $file {*}$args
