@@ -95,6 +95,30 @@ test wheel-button5-still-scrolls "legacy X11 wheel model still works" -body {
     expr {[lindex [.ht yview] 0] > $before}
 } -result 1
 
+# Tkhtml draws in a child window; with Tk 8.7+/9 it is that window
+# (the one under the pointer) that gets <MouseWheel>, whatever has
+# the keyboard focus.
+test wheel-over-document "wheel over the document window scrolls" -body {
+    .ht yview moveto 0
+    update idletasks
+    event generate [.ht html].document <MouseWheel> -delta -120
+    update idletasks
+    expr {[lindex [.ht yview] 0] > 0}
+} -result 1
+
+test wheel-over-document-after-reload "still one notch per notch after reloading" -body {
+    .ht replace_location_html "" $testHtml
+    update
+    event generate [.ht html] <MouseWheel> -delta -120
+    update idletasks
+    set one [lindex [.ht yview] 0]
+    .ht yview moveto 0
+    update idletasks
+    event generate [.ht html].document <MouseWheel> -delta -120
+    update idletasks
+    expr {[lindex [.ht yview] 0] == $one}
+} -result 1
+
 destroy .ht
 
 tcltest::cleanupTests

@@ -471,6 +471,16 @@ snit::widget minhtmltk {
         bind $win <MouseWheel>       [list $self wheel scroll yview %D]
         bind $win <Shift-MouseWheel> [list $self wheel scroll xview %D]
 
+        # Tkhtml draws in a child window ($myHtml.document), so that is
+        # the window under the pointer. Tkhtml forwards button and
+        # motion events from it to $myHtml, but not <MouseWheel>: let
+        # it see our bindings too. (The forwarded events are masked
+        # from the bindings of the child, so nothing runs twice.)
+        set docwin $myHtml.document
+        if {[winfo exists $docwin] && $win ni [bindtags $docwin]} {
+            bindtags $docwin [linsert [bindtags $docwin] 1 $win]
+        }
+
         # Tk 8.6 on X11 sends <Button-4>/<Button-5> instead. Some
         # Tkhtml builds already scroll on them via their Html class
         # bindings; add ours only when they don't, to avoid scrolling
