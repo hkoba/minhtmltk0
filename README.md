@@ -128,11 +128,29 @@ minhtmltk::lazyim install
 ```
 
 Input methods are then off for the display, and on only while a text
-widget (`Entry`, `TEntry`, `Text`, ...) has the keyboard focus. This
+widget (`Entry`, `TEntry`, `Text`, ...) has the keyboard focus.
+Password entries (non-empty `-show`) and disabled or readonly widgets
+do not count as text widgets. This
 is a setting of the whole application, so the widget never does it on
 its own; `wish minhtmltk0.tcl` does. The call does nothing where it is
 not needed (other platforms, a fixed Tk, input methods already off).
-`minhtmltk::lazyim uninstall` restores the previous setting. Details
+`minhtmltk::lazyim uninstall` restores the previous setting.
+
+```tcl
+minhtmltk::lazyim exclude .port .count   ;# these never get an input method
+minhtmltk::lazyim include .port          ;# undo
+minhtmltk::lazyim filter {apply {w {     ;# or: your own rule
+    expr {[minhtmltk::lazyim wants $w] && ![string match .log.* $w]}
+}}}
+```
+
+`exclude` is for single widgets that take typed text but never need an
+input method, such as a spinbox that only holds a number. `filter`
+sets a command prefix that is called with the window that has the
+focus and returns a boolean; it replaces the built-in rule, which is
+available as `minhtmltk::lazyim wants $w`. The rule is asked when the
+focus moves; after changing the state of the widget that has the
+focus, call `minhtmltk::lazyim sync $w`. Details
 and measurements: [doc/tk-xim-slowness.md](doc/tk-xim-slowness.md).
 
 ### Reading the document

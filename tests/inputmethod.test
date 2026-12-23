@@ -191,5 +191,167 @@ test $T-4.1 {the Tk setting follows the focus} -constraints realIM -setup {
     tk useinputmethods $save
 } -result {0 1 0 1}
 
+test $T-5.1 {a password entry does not get input methods} -setup {
+    setup
+    ttk::entry .pw -show *
+    entry .pw2 -show *
+    entry .plain
+    pack .pw .pw2 .plain
+    update
+    minhtmltk::lazyim install -force
+} -body {
+    list [focus-to .e] [focus-to .pw] [focus-to .plain] [focus-to .pw2]
+} -cleanup {
+    minhtmltk::lazyim uninstall
+} -result {{.e 1} {.pw 0} {.plain 1} {.pw2 0}}
+
+test $T-5.2 {a password input of a document does not get input methods} -setup {
+    destroy {*}[winfo children .]
+    minhtmltk .ht
+    pack .ht -fill both -expand yes
+    .ht parse -final {<form><input type=password name=p><input type=text name=q></form>}
+    update
+    minhtmltk::lazyim install -force
+} -body {
+    set res {}
+    foreach w [winfo children [.ht html]] {
+        if {[winfo class $w] ne "TEntry"} continue
+        lappend res [expr {[$w cget -show] ne ""}] [lindex [focus-to $w] 1]
+    }
+    lsort -stride 2 $res
+} -cleanup {
+    minhtmltk::lazyim uninstall
+    destroy .ht
+} -result {0 1 1 0}
+
+test $T-5.3 {disabled and readonly widgets do not get input methods} -setup {
+    setup
+    text .log -width 10 -height 2 -state disabled
+    entry .ro -state readonly
+    spinbox .sp -state readonly
+    ttk::combobox .cb -state readonly -values {a b}
+    ttk::combobox .cbn -values {a b}
+    ttk::entry .tro
+    .tro state readonly;        # not visible in -state
+    pack .log .ro .sp .cb .cbn .tro
+    update
+    minhtmltk::lazyim install -force
+} -body {
+    set res {}
+    foreach w {.t .log .ro .sp .cb .cbn .tro} {
+        lappend res [lindex [focus-to $w] 1]
+    }
+    set res
+} -cleanup {
+    minhtmltk::lazyim uninstall
+} -result {1 0 0 0 0 1 0}
+
+test $T-5.4 {a click on a disabled text widget does not turn input methods on} -setup {
+    setup
+    text .log -width 10 -height 2 -state disabled
+    pack .log
+    update
+    minhtmltk::lazyim install -force
+} -body {
+    event generate .log <Button-1> -x 5 -y 5
+    event generate .log <ButtonRelease-1> -x 5 -y 5
+    update
+    list [focus] [minhtmltk::lazyim state]
+} -cleanup {
+    minhtmltk::lazyim uninstall
+} -result {.log 0}
+
+test $T-5.5 {sync picks up a state changed while the widget has the focus} -setup {
+    setup
+    minhtmltk::lazyim install -force
+} -body {
+    set res {}
+    .t configure -state disabled
+    lappend res [focus-to .t]
+    .t configure -state normal
+    lappend res [minhtmltk::lazyim state]
+    minhtmltk::lazyim sync .t
+    lappend res [minhtmltk::lazyim state]
+} -cleanup {
+    minhtmltk::lazyim uninstall
+} -result {{.t 0} 0 1}
+
+test $T-6.1 {exclude and include single windows} -setup {
+    setup
+    ttk::spinbox .n -from 0 -to 9
+    pack .n
+    update
+    minhtmltk::lazyim install -force
+} -body {
+    set res {}
+    lappend res [focus-to .n]
+    lappend res [minhtmltk::lazyim exclude .n]
+    lappend res [minhtmltk::lazyim state];     # applied to the focus window at once
+    lappend res [focus-to .e] [focus-to .n]
+    lappend res [minhtmltk::lazyim exclude .n .e]
+    lappend res [minhtmltk::lazyim include .n]
+    lappend res [minhtmltk::lazyim state]
+    lappend res [minhtmltk::lazyim include .e]
+} -cleanup {
+    minhtmltk::lazyim uninstall
+} -result {{.n 1} .n 0 {.e 1} {.n 0} {.n .e} .e 1 {}}
+
+test $T-6.2 {a destroyed window leaves the excluded list} -setup {
+    setup
+    toplevel .top
+    ttk::spinbox .top.n
+    ttk::spinbox .n
+    pack .top.n
+    pack .n
+    update
+} -body {
+    set res {}
+    lappend res [minhtmltk::lazyim exclude .n .top .top.n]
+    destroy .n
+    lappend res [minhtmltk::lazyim exclude]
+    destroy .top
+    lappend res [minhtmltk::lazyim exclude]
+} -result {{.n .top .top.n} {.top .top.n} {}}
+
+test $T-6.3 {exclude rejects a window that does not exist} -body {
+    list [catch {minhtmltk::lazyim exclude .e .nosuch} msg] $msg \
+        [minhtmltk::lazyim exclude]
+} -setup setup -result {1 {bad window path name ".nosuch"} {}}
+
+test $T-7.1 {a filter replaces the built-in rule} -setup {
+    setup
+    ttk::entry .pw -show *
+    pack .pw
+    update
+    minhtmltk::lazyim install -force
+    set ::asked {}
+} -body {
+    set res {}
+    lappend res [minhtmltk::lazyim filter]
+    minhtmltk::lazyim filter {apply {{tag w} {
+        lappend ::asked $tag $w
+        expr {$w eq ".c" || ($w ne ".e" && [minhtmltk::lazyim wants $w])}
+    }} T}
+    foreach w {.e .c .t .pw} {
+        lappend res [lindex [focus-to $w] 1]
+    }
+    # The extra words of the prefix come before the window.
+    lappend res [expr {[lindex $::asked 0] eq "T" && ".e" in $::asked}]
+    minhtmltk::lazyim filter {}
+    lappend res [minhtmltk::lazyim filter] [focus-to .e] [focus-to .c]
+} -cleanup {
+    minhtmltk::lazyim filter {}
+    minhtmltk::lazyim uninstall
+} -result {{} 0 1 1 0 1 {} {.e 1} {.c 0}}
+
+test $T-7.2 {wants: the built-in rule, without the focus} -setup {
+    setup
+    ttk::entry .pw -show *
+    pack .pw
+} -body {
+    list [minhtmltk::lazyim wants .e] [minhtmltk::lazyim wants .c] \
+        [minhtmltk::lazyim wants .pw] [minhtmltk::lazyim wants .nosuch]
+} -result {1 0 0 0}
+
 destroy {*}[winfo children .]
 cleanupTests

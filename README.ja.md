@@ -129,11 +129,30 @@ minhtmltk::lazyim install
 
 これでインプットメソッドはディスプレイ全体で無効になり、テキスト入力
 ウィジェット(`Entry`, `TEntry`, `Text` など)がキーボードフォーカスを
-持つ間だけ有効になります。アプリケーション全体の設定なので、
+持つ間だけ有効になります。パスワード入力(`-show` が空でない)や、
+disabled / readonly のウィジェットはテキスト入力ウィジェットとして
+扱いません。アプリケーション全体の設定なので、
 ウィジェットが自分から行うことはありません(`wish minhtmltk0.tcl` は
 行います)。不要な環境(他のプラットフォーム、修正済みの Tk、
 インプットメソッドが既に無効)では何もしません。
-`minhtmltk::lazyim uninstall` で元の設定に戻ります。詳細と計測結果:
+`minhtmltk::lazyim uninstall` で元の設定に戻ります。
+
+```tcl
+minhtmltk::lazyim exclude .port .count   ;# これらにはインプットメソッドを使わない
+minhtmltk::lazyim include .port          ;# 取り消し
+minhtmltk::lazyim filter {apply {w {     ;# または独自のルール
+    expr {[minhtmltk::lazyim wants $w] && ![string match .log.* $w]}
+}}}
+```
+
+`exclude` は、文字は打ち込むがインプットメソッドは不要なウィジェット
+(数値だけを持つ spinbox など)を個別に除外します。`filter` には
+コマンドプレフィックスを設定します。フォーカスを持つウィンドウを引数に
+呼ばれ、真偽値を返します。これは組み込みのルールを置き換えます
+(組み込みのルールは `minhtmltk::lazyim wants $w` で呼べます)。
+ルールが評価されるのはフォーカスが移動した時です。フォーカスを持つ
+ウィジェットの状態を変えた後は `minhtmltk::lazyim sync $w` を呼んで
+下さい。詳細と計測結果:
 [doc/tk-xim-slowness.md](doc/tk-xim-slowness.md)。
 
 ### ドキュメントの読み取り

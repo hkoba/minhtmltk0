@@ -133,6 +133,28 @@ minhtmltk::lazyim install
 - Input methods are turned off for the display, and turned on only
   while a text widget (`Entry`, `TEntry`, `Text`, `Spinbox`,
   `TSpinbox`, `TCombobox`) has the keyboard focus.
+  `minhtmltk::lazyim classes ?list?` reads or sets the classes.
+- Of these, a widget does not get input methods if
+  - its `-show` option is not empty (a password entry: the pre-edit
+    text of an input method is shown in clear, and the input method
+    may keep what was typed), or
+  - it is disabled or readonly. Tk's `text` takes the focus on a click
+    even with `-state disabled`, and so does a readonly
+    `ttk::combobox`; without this rule a click on a read-only log
+    turns input methods on, and every window that gets its first
+    event after that pays for an input context.
+- `minhtmltk::lazyim exclude w ?w ...?` takes single windows out, for
+  example a `ttk::spinbox` that only holds a number; `include` puts
+  them back. An application cannot do this with `tk useinputmethods 0`
+  in its own `<FocusIn>` binding: the helper would no longer know the
+  setting, and the next text widget would not get input methods back.
+- `minhtmltk::lazyim filter cmdPrefix` replaces the rule above. The
+  command is called with the window that has the focus and returns a
+  boolean. `minhtmltk::lazyim wants w` is the built-in rule, for a
+  filter that only adds to it. `filter {}` removes the filter.
+- The rule is asked on `FocusIn` and `FocusOut` only. A widget whose
+  state changes while it has the focus keeps the setting it got; call
+  `minhtmltk::lazyim sync w` after the change if that matters.
 - Tk creates the input context and calls `XSetICFocus` before the
   bindings of a `FocusIn` run. So after turning input methods on, the
   helper sends the `FocusIn` again with `event generate`.
@@ -148,6 +170,27 @@ context. Typing into a field and then scrolling through 300 controls
 that were never shown cost 8.6 s in total here, about 30 ms per
 control. The first display and scrolling without focus in a text
 widget are not affected. Only the fix in Tk removes this.
+
+In a plain Tk/ttk application (no html widget, about 85 windows,
+Tk 9.0.2, ibus with mozc, about 75 ms per `XCreateIC`), counted with
+`xic-count-shim`:
+
+| Step | Time | `XCreateIC` calls |
+|---|---|---|
+| start-up | same as with input methods off | 0 |
+| focus into a text widget | 0.35 to 0.42 s | 5 to 6 |
+| first resize of the window while the text widget has the focus | 0.41 to 0.44 s | about 4 |
+| second resize | 0.05 s | 0 |
+| opening a second toplevel (37 windows) while the text widget has the focus | 0.54 s | about 6 |
+
+With input methods simply on, start-up took about 6.5 s (90 calls).
+Before disabled widgets were skipped, a click on a disabled text
+widget followed by a resize cost 0.20 s (about 2 calls).
+
+Counts taken under Xvfb with Xlib's built-in input method
+(`XMODIFIERS=@im=none`, no window manager) are an upper bound, not an
+estimate: there the first resize made 26 calls and the second
+toplevel 43. The difference is not explained.
 
 Checked the same way as the Tk fix: with the helper installed on the
 unpatched Tk 9.0.2, the two entries received `にほんご` and `あいう`.

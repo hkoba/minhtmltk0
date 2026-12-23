@@ -12,14 +12,29 @@
 #   minhtmltk::lazyim install ?-force?
 #   minhtmltk::lazyim uninstall
 #
+#   minhtmltk::lazyim classes ?list?
+#   minhtmltk::lazyim exclude ?window ...?
+#   minhtmltk::lazyim include ?window ...?
+#   minhtmltk::lazyim filter ?cmdPrefix?
+#   minhtmltk::lazyim wants window
+#   minhtmltk::lazyim sync window
+#
 # After [install], [tk useinputmethods] is off for the display, and on
-# only while a window whose class is in [minhtmltk::lazyim classes] has
-# the focus. This is a setting of the whole application, not of one
+# only while a window that [minhtmltk::lazyim wants] has the focus: its
+# class is in [classes], it is not in [exclude], it is not a password
+# entry (-show), and it is not disabled or readonly. [filter] replaces
+# that rule. This is a setting of the whole application, not of one
 # widget, so nothing here runs unless the application asks for it.
 
 namespace eval ::minhtmltk::lazyim {
     # Classes of the widgets that take typed text.
     variable classes {Entry TEntry Text Spinbox TSpinbox TCombobox}
+
+    # Windows that never get an input method, as a dict used as a set.
+    variable excluded {}
+    # Command prefix that [sync] calls with the focus window; it
+    # returns a boolean. Empty means [wants].
+    variable filter {}
 
     variable installed 0
     # What [sync] last asked for. [tk useinputmethods] itself stays 0
@@ -30,7 +45,8 @@ namespace eval ::minhtmltk::lazyim {
 
     variable binding {::minhtmltk::lazyim::sync %W}
 
-    namespace export install uninstall needed installed state classes sync
+    namespace export install uninstall needed installed state classes sync \
+        exclude include filter wants
     namespace ensemble create
 }
 
@@ -77,6 +93,87 @@ proc ::minhtmltk::lazyim::classes args {
         set classes [lindex $args 0]
     }
     set classes
+}
+
+# Add windows that never get an input method, whatever their class;
+# for example a spinbox that only holds a number. Returns the excluded
+# windows. A window leaves the list when it is destroyed.
+proc ::minhtmltk::lazyim::exclude args {
+    variable excluded
+    foreach w $args {
+        if {![winfo exists $w]} {
+            return -code error "bad window path name \"$w\""
+        }
+    }
+    foreach w $args {
+        if {[dict exists $excluded $w]} continue
+        dict set excluded $w 1
+        bind $w <Destroy> +[list ::minhtmltk::lazyim::forget %W]
+    }
+    resync
+    dict keys $excluded
+}
+
+# Undo [exclude]. Returns the windows that are still excluded.
+proc ::minhtmltk::lazyim::include args {
+    variable excluded
+    foreach w $args {
+        dict unset excluded $w
+    }
+    resync
+    dict keys $excluded
+}
+
+# Bound to <Destroy> of an excluded window. For a toplevel it is also
+# called with each of its descendants, which are going away as well.
+proc ::minhtmltk::lazyim::forget w {
+    variable excluded
+    dict unset excluded $w
+}
+
+# With no argument, return the filter; otherwise set it. The filter is
+# a command prefix; [sync] calls it with the window that has the focus,
+# and it returns true if that window is to get input methods. It
+# replaces [wants], and can call [wants] to add to the built-in rule.
+# An empty filter brings the built-in rule back.
+proc ::minhtmltk::lazyim::filter args {
+    variable filter
+    if {[llength $args] > 1} {
+        return -code error "wrong # args: should be \"filter ?cmdPrefix?\""
+    }
+    if {[llength $args]} {
+        set filter [lindex $args 0]
+        resync
+    }
+    set filter
+}
+
+# The built-in rule: true if window $w is one that text in the user's
+# language is typed into.
+proc ::minhtmltk::lazyim::wants w {
+    variable classes
+    variable excluded
+
+    if {![winfo exists $w] || [winfo class $w] ni $classes
+        || [dict exists $excluded $w]} {
+        return 0
+    }
+    # A password entry: the pre-edit text of an input method is shown
+    # in clear, and the input method may keep what was typed.
+    if {![catch {$w cget -show} show] && $show ne ""} {
+        return 0
+    }
+    # A widget that cannot be typed into. A disabled text widget and a
+    # readonly combobox still take the focus on a click. The state of a
+    # ttk widget is not always in its -state option, so ask instate
+    # first.
+    if {![catch {expr {[$w instate disabled] || [$w instate readonly]}} off]} {
+        return [expr {!$off}]
+    }
+    if {![catch {$w cget -state} st] && $st in {disabled readonly}} {
+        return 0
+    }
+    return 1
 }
 
 # Returns 1 if the policy is in effect afterwards, 0 if it was not
@@ -134,15 +231,25 @@ proc ::minhtmltk::lazyim::uninstall {} {
 }
 
 # Bound to FocusIn and FocusOut of every window: turn input methods on
-# if the focus is now in a text widget, off otherwise.
+# if the focus is now in a window that is to get them, off otherwise.
+#
+# The rule is only asked here, when the focus moves. An application
+# that changes the state of the widget that has the focus (for example
+# from readonly to normal) calls [minhtmltk::lazyim sync $w] itself.
 proc ::minhtmltk::lazyim::sync w {
     variable installed
     variable state
-    variable classes
+    variable filter
 
     if {!$installed || ![winfo exists $w]} return
     set focus [focus -displayof $w]
-    set on [expr {$focus ne "" && [winfo class $focus] in $classes}]
+    if {$focus eq ""} {
+        set on 0
+    } elseif {$filter eq ""} {
+        set on [wants $focus]
+    } else {
+        set on [expr {[uplevel #0 [list {*}$filter $focus]] ? 1 : 0}]
+    }
     if {$on == $state} return
     set state $on
     tk useinputmethods -displayof $w $on
@@ -152,5 +259,14 @@ proc ::minhtmltk::lazyim::sync w {
         # Send it again now that input methods are on. The nested call
         # of this procedure returns at the check above.
         event generate $focus <FocusIn>
+    }
+}
+
+# The rule changed ([exclude], [include], [filter]): apply it to the
+# window that has the focus now.
+proc ::minhtmltk::lazyim::resync {} {
+    variable installed
+    if {$installed} {
+        sync .
     }
 }
