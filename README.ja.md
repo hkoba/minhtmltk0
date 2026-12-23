@@ -115,6 +115,46 @@ tcltls パッケージが必要で、初回使用時に読み込まれます。
 | `-allow-script` | 文書中の Tcl 実行を許可するか。デフォルトは `-navigator` に依存(後述) |
 | `-debug` | 真にすると logger の記録を stderr(`-debug-fh`)にも出力 |
 
+### フォーム部品の多いページの表示が遅い(X11 のインプットメソッド)
+
+X11 でインプットメソッド(ibus, fcitx)が動いていると、9.0.5 より前の
+Tk はウィンドウを 1 つ作るたびにインプットメソッドと通信します。
+そのため `<input>` が数百個あるページは、表示に 10 秒以上かかることが
+あります。Tk 9.0.5 と 9.1.0 で修正されています。それより古い Tk では、
+アプリケーションが次のポリシーを有効にできます:
+
+```tcl
+minhtmltk::lazyim install
+```
+
+これでインプットメソッドはディスプレイ全体で無効になり、テキスト入力
+ウィジェット(`Entry`, `TEntry`, `Text` など)がキーボードフォーカスを
+持つ間だけ有効になります。パスワード入力(`-show` が空でない)や、
+disabled / readonly のウィジェットはテキスト入力ウィジェットとして
+扱いません。アプリケーション全体の設定なので、
+ウィジェットが自分から行うことはありません(`wish minhtmltk0.tcl` は
+行います)。不要な環境(他のプラットフォーム、修正済みの Tk、
+インプットメソッドが既に無効)では何もしません。
+`minhtmltk::lazyim uninstall` で元の設定に戻ります。
+
+```tcl
+minhtmltk::lazyim exclude .port .count   ;# これらにはインプットメソッドを使わない
+minhtmltk::lazyim include .port          ;# 取り消し
+minhtmltk::lazyim filter {apply {w {     ;# または独自のルール
+    expr {[minhtmltk::lazyim wants $w] && ![string match .log.* $w]}
+}}}
+```
+
+`exclude` は、文字は打ち込むがインプットメソッドは不要なウィジェット
+(数値だけを持つ spinbox など)を個別に除外します。`filter` には
+コマンドプレフィックスを設定します。フォーカスを持つウィンドウを引数に
+呼ばれ、真偽値を返します。これは組み込みのルールを置き換えます
+(組み込みのルールは `minhtmltk::lazyim wants $w` で呼べます)。
+ルールが評価されるのはフォーカスが移動した時です。フォーカスを持つ
+ウィジェットの状態を変えた後は `minhtmltk::lazyim sync $w` を呼んで
+下さい。詳細と計測結果:
+[doc/tk-xim-slowness.md](doc/tk-xim-slowness.md)。
+
 ### ドキュメントの読み取り
 
 `search` は CSS セレクタに対応する Tkhtml のノードハンドルを返します。
